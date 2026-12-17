@@ -128,6 +128,28 @@
 # No certificate supplied: generate a self-signed one once, so the frontend
 # works out of the box. "creates" leaves it alone on later runs, and a
 # certificate supplied later simply overwrites it.
+#
+# Minimal images (Amazon Linux 2023 among them) ship without the openssl CLI.
+# Install it only when it is missing, so an air-gapped host that already has
+# it never needs a package repository.
+- name: -nginx- Check for the openssl CLI
+  ansible.builtin.stat:
+    path: /usr/bin/openssl
+  register: splunk_web_frontend_openssl
+  when:
+    - not splunk_web_frontend_use_host_cert | bool
+    - not splunk_web_frontend_cert_file.stat.exists
+
+- name: -nginx- Install the openssl CLI
+  ansible.builtin.package:
+    name: openssl
+    state: present
+  become: true
+  when:
+    - not splunk_web_frontend_use_host_cert | bool
+    - not splunk_web_frontend_cert_file.stat.exists
+    - not splunk_web_frontend_openssl.stat.exists
+
 - name: -nginx- Generate a self-signed certificate
   ansible.builtin.command:
     cmd: >-
@@ -162,6 +184,14 @@
          if (splunk_web_conf.content | default('') | b64decode)
             is search('(?mi)^\s*enableSplunkWebSSL\s*=\s*(1|true)\s*$')
          else 'http' }}
+
+# Listen on IPv6 too wherever the host has it - the distributions' own nginx
+# configs do, so without this an IPv6 client lands on their welcome server
+# (RedHat family) or is refused (Debian family). Skipped on a host with IPv6
+# disabled, where nginx would refuse to start with a [::] listener.
+- name: -nginx- Check whether the host has IPv6
+  ansible.builtin.set_fact:
+    splunk_web_frontend_ipv6: "{{ ansible_facts['all_ipv6_addresses'] | default([]) | length > 0 }}"
 
 - name: -nginx- Install the Splunk Web site
   ansible.builtin.template:

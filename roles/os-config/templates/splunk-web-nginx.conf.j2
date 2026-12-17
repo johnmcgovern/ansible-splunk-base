@@ -6,6 +6,9 @@
 
 server {
     listen 80 default_server;
+{% if splunk_web_frontend_ipv6 | bool %}
+    listen [::]:80 default_server;
+{% endif %}
     server_name _;
 
     return 301 https://$host$request_uri;
@@ -13,6 +16,9 @@ server {
 
 server {
     listen 443 ssl default_server;
+{% if splunk_web_frontend_ipv6 | bool %}
+    listen [::]:443 ssl default_server;
+{% endif %}
     server_name _;
 
     ssl_certificate     {{ splunk_web_frontend_ssl_cert }};
