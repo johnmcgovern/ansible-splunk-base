@@ -7,6 +7,21 @@ to as 1.x for convenience.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-17
+
+### Upgrading from 2.0.x
+
+- **Upgrades now remove stale files by default.** `splunk_remove_stale_files`
+  is `true`, so core-upgrade deletes the files the previous Splunk release
+  shipped and the new one does not (see Changed). Set it to `false` in
+  group_vars/all to keep the 2.0.x behaviour, or run upgrade.yml with
+  `--check` first to see what would go.
+- **Nothing changes in front of Splunk Web unless you opt in.**
+  `splunk_web_frontend` defaults to `iptables`, the same 443-to-8000 redirect
+  as 2.0.x; nginx and the loopback-only mode are opt-in.
+- The example download URLs now point at 10.6.0.5. A group_vars/all that sets
+  its own URLs is unaffected.
+
 ### Added
 
 - `splunk_web_frontend`, choosing what sits in front of Splunk Web:
@@ -14,7 +29,8 @@ to as 1.x for convenience.
   or `none`. With `nginx`, os-config installs nginx on any supported
   distribution: tcp/80 redirects to `https://`, and tcp/443 terminates TLS and
   proxies to Splunk Web on `127.0.0.1:8000`, over http or https to match
-  `web.conf`. The certificate is either one already on the host (e.g. from
+  `web.conf`, on IPv6 as well as IPv4 where the kernel has it. The
+  certificate is either one already on the host (e.g. from
   certbot, via `splunk_web_frontend_host_cert` / `_host_key`), `certs/cert.pem`
   from the controller, or a self-signed one generated once. firewalld gets
   http/https, SELinux gets `httpd_can_network_connect`, and tls-config keeps
@@ -28,10 +44,10 @@ to as 1.x for convenience.
   reachable on tcp/8000 from other hosts. Applied by core-install and by
   os-config on an installed host; setting it back to `false` removes it.
   tcp/8089 is deliberately unchanged.
-
-- Verified against Splunk 10.6.0.5 on Ubuntu 26.04: a fresh install, and an
-  in-place upgrade from 10.4.2. The README notes the one-time KV Store data
-  migration that the upgrade to 10.6 triggers.
+- Verified against Splunk 10.6.0.5: a fresh install and an in-place upgrade
+  from 10.4.2 on Ubuntu 26.04, and fresh installs on RHEL 9.9 and Ubuntu
+  24.04. The README notes the one-time KV Store data migration that the
+  upgrade to 10.6 triggers.
 
 ### Changed
 
@@ -49,8 +65,8 @@ to as 1.x for convenience.
 
 - On Ubuntu 22.04+, the unit-file fix that converts cgroup v1 paths to v2
   also rewrote paths that were already v2 (as Splunk 10.4 and later generate
-  them),
-  turning `/sys/fs/cgroup/system.slice/%n` into `/sys/fs/cgroup.slice/%n`.
+  them), turning `/sys/fs/cgroup/system.slice/%n` into
+  `/sys/fs/cgroup.slice/%n`.
   The `ExecStartPost` chown then failed on every start - silently, as it is
   `-` prefixed - and Splunk ran without owning its cgroup. The fix now only
   strips a v1 controller directory, and units left mangled by the earlier

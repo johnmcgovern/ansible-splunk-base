@@ -234,9 +234,9 @@ no variables of its own.
 
 This role has been tested on:
 
-- Ubuntu 26.04, 22.04, 20.04, & 18.04 Server (LTS)
+- Ubuntu 26.04, 24.04, 22.04, 20.04, & 18.04 Server (LTS)
 - Rocky Linux 9.8 (the primary RHEL-family target)
-- RHEL 9.7 & 8
+- RHEL 9.9, 9.7 & 8
 - CentOS 7 1810
 - Amazon Linux 2 2022.06 & 2020.04
 
@@ -245,7 +245,21 @@ Most recently verified against Splunk 10.6.0.5:
 - Ubuntu 26.04 - Splunk Enterprise. A fresh install (combo) and an in-place
   upgrade from 10.4.2, each followed by tls-config. Both re-run at
   `changed=0`, and Splunk Web, the 443 redirect and the management port all
-  answer afterwards.
+  answer afterwards. Also running the nginx frontend
+  (`splunk_web_frontend: nginx`) with a certbot-managed certificate.
+- RHEL 9.9 - Splunk Enterprise, SELinux enforcing and firewalld active. A
+  fresh install (combo) with `splunk_web_frontend: nginx` and
+  `splunk_web_loopback_only: true`, then tls-config (nginx switches to https
+  for its hop to Splunk Web) and a certificate already on the host. Login
+  through the proxy works, there are no SELinux denials, and every re-run is
+  `changed=0`.
+- Ubuntu 24.04 - Splunk Enterprise. A fresh install on the default iptables
+  frontend, then os-config switching to nginx, loopback-only on, and back to
+  iptables - each step verified from another host and re-run at
+  `changed=0`.
+
+Not yet re-verified on 10.6: the Universal Forwarder roles, and the 10.4.2 to
+10.6 upgrade on the RedHat family.
 
 Verified against Splunk 10.4.2:
 
