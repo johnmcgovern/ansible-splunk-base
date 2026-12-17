@@ -185,13 +185,22 @@
             is search('(?mi)^\s*enableSplunkWebSSL\s*=\s*(1|true)\s*$')
          else 'http' }}
 
-# Listen on IPv6 too wherever the host has it - the distributions' own nginx
-# configs do, so without this an IPv6 client lands on their welcome server
-# (RedHat family) or is refused (Debian family). Skipped on a host with IPv6
-# disabled, where nginx would refuse to start with a [::] listener.
-- name: -nginx- Check whether the host has IPv6
+# Listen on IPv6 too wherever the kernel has it - the distributions' own nginx
+# configs do, so without this an IPv6 client (including "localhost" resolving
+# to ::1) lands on their welcome server (RedHat family) or is refused (Debian
+# family). Skipped where IPv6 is disabled, since nginx then refuses to start
+# with a [::] listener. Decided from /proc/net/if_inet6 rather than the
+# all_ipv6_addresses fact, which leaves out ::1 and so reads as "no IPv6" on
+# a host whose only IPv6 address is loopback.
+- name: -nginx- Check whether the kernel has IPv6 enabled
+  ansible.builtin.slurp:
+    src: /proc/net/if_inet6
+  register: splunk_web_frontend_if_inet6
+  failed_when: false
+
+- name: -nginx- Record whether to listen on IPv6
   ansible.builtin.set_fact:
-    splunk_web_frontend_ipv6: "{{ ansible_facts['all_ipv6_addresses'] | default([]) | length > 0 }}"
+    splunk_web_frontend_ipv6: "{{ (splunk_web_frontend_if_inet6.content | default('') | b64decode | trim | length) > 0 }}"
 
 - name: -nginx- Install the Splunk Web site
   ansible.builtin.template:
