@@ -51,3 +51,38 @@ splunk_uf_download_url: ""
 # treated as md5 for backward compatibility.
 splunk_tgz_checksum: ""
 splunk_uf_tgz_checksum: ""
+
+# What sits in front of Splunk Web (tcp/8000) so users can browse to
+# https://host/ instead of https://host:8000/. Read by os-config, which sets it
+# up, and by tls-config, which keeps nginx in step with the certificate.
+#   iptables - Redirect tcp/443 to 8000 with a NAT rule (Ubuntu and Amazon
+#              Linux only). Splunk Web must serve TLS itself (tls-config), and
+#              plain http:// on tcp/80 is not handled.
+#   nginx    - Install nginx: tcp/80 answers with a redirect to https://, and
+#              tcp/443 terminates TLS and proxies to Splunk Web. Works on every
+#              supported distribution.
+#   none     - Nothing in front; browse to tcp/8000 directly.
+# Switching away from iptables removes the redirect rule this project added.
+splunk_web_frontend: iptables
+
+# Certificate and private key nginx serves on tcp/443, read from the Ansible
+# controller. The defaults are the same files tls-config installs into Splunk
+# Web. If the certificate is missing, nginx gets a self-signed one generated on
+# the host instead.
+splunk_web_frontend_cert: "{{ playbook_dir }}/certs/cert.pem"
+splunk_web_frontend_key: "{{ playbook_dir }}/certs/privkey.pem"
+
+# Or point nginx at a certificate that already lives on the host, such as one
+# certbot manages (/etc/letsencrypt/live/<name>/fullchain.pem and privkey.pem).
+# When both are set, nginx uses those paths as they are: nothing is uploaded or
+# generated, and renewing the certificate (and reloading nginx) is left to
+# whatever manages it.
+splunk_web_frontend_host_cert: ""
+splunk_web_frontend_host_key: ""
+
+# Bind Splunk Web to 127.0.0.1, so it is reachable only through the nginx
+# frontend on tcp/443 - not on tcp/8000 from other hosts. Requires
+# splunk_web_frontend: nginx. splunkd's management port (tcp/8089) is left
+# alone: forwarders use it to reach a deployment server, and splunkd has no
+# per-port bind address (SPLUNK_BINDIP would also move tcp/9997 receiving).
+splunk_web_loopback_only: false

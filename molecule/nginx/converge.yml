@@ -1,0 +1,7 @@
+---
+# Mirrors os-config.yml; splunk_web_frontend: nginx comes from molecule.yml.
+- name: Converge
+  hosts: all
+  roles:
+    - prereqs
+    - os-config

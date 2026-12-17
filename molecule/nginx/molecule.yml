@@ -1,0 +1,47 @@
+---
+# Molecule scenario: converge os-config with splunk_web_frontend: nginx in a
+# container and prove it stays idempotent on a second run.
+#
+# It covers the nginx frontend: prepare.yml first applies os-config with the
+# default iptables frontend, so converging with nginx also exercises removing
+# that redirect. No Splunk runs in the container, so verify expects nginx's 502
+# from the proxy - which proves the request reached the proxy_pass.
+#
+# Select the target OS with MOLECULE_DISTRO; the CI matrix in
+# .github/workflows/molecule.yml sets it. Locally:
+#
+#     MOLECULE_DISTRO=rockylinux9 molecule test -s nginx
+#
+# geerlingguy's images run systemd as PID 1, which os-config needs for the
+# disable-thp unit; that is why they run privileged with the cgroup mount.
+dependency:
+  name: galaxy
+driver:
+  name: docker
+platforms:
+  - name: splunk-nginx-${MOLECULE_DISTRO:-ubuntu2204}
+    image: geerlingguy/docker-${MOLECULE_DISTRO:-ubuntu2204}-ansible:latest
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles
+  inventory:
+    group_vars:
+      all:
+        # The containers already connect as root, so declare it: root-to-root
+        # become is a no-op that Ansible skips entirely (become_allow_same_user
+        # defaults to false), which keeps the roles' `become: true` tasks from
+        # shelling out to sudo. sudo's PAM account stack is broken in the
+        # RedHat-family systemd images on GitHub's cgroup-v2 runners ("PAM
+        # account management error: ... cannot retrieve authentication info"),
+        # so skipping sudo altogether is what makes those platforms pass.
+        ansible_user: root
+        splunk_web_frontend: nginx
+verifier:
+  name: ansible

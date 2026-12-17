@@ -9,6 +9,26 @@ to as 1.x for convenience.
 
 ### Added
 
+- `splunk_web_frontend`, choosing what sits in front of Splunk Web:
+  `iptables` (the existing 443-to-8000 redirect, still the default), `nginx`
+  or `none`. With `nginx`, os-config installs nginx on any supported
+  distribution: tcp/80 redirects to `https://`, and tcp/443 terminates TLS and
+  proxies to Splunk Web on `127.0.0.1:8000`, over http or https to match
+  `web.conf`. The certificate is either one already on the host (e.g. from
+  certbot, via `splunk_web_frontend_host_cert` / `_host_key`), `certs/cert.pem`
+  from the controller, or a self-signed one generated once. firewalld gets
+  http/https, SELinux gets `httpd_can_network_connect`, and tls-config keeps
+  nginx in step when it changes the certificate. Moving off `iptables` removes
+  the redirect unit and NAT rule, and moving off `nginx` removes its site.
+  A second Molecule scenario covers it on all four CI distros. Verified live
+  on Ubuntu 24.04 (iptables to nginx and back) and RHEL 9.9 (fresh install,
+  SELinux enforcing, firewalld), including logging in through the proxy.
+- `splunk_web_loopback_only` for a "443 only" host: with the nginx frontend,
+  Splunk Web is bound to `127.0.0.1` (`server.socket_host`) and is no longer
+  reachable on tcp/8000 from other hosts. Applied by core-install and by
+  os-config on an installed host; setting it back to `false` removes it.
+  tcp/8089 is deliberately unchanged.
+
 - Verified against Splunk 10.6.0.5 on Ubuntu 26.04: a fresh install, and an
   in-place upgrade from 10.4.2. The README notes the one-time KV Store data
   migration that the upgrade to 10.6 triggers.

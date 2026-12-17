@@ -131,6 +131,21 @@ splunk_uf_download_url: https://download.splunk.com/products/universalforwarder/
 # upgrade.yml with --check to see what would go.
 # splunk_remove_stale_files: true
 
+# What sits in front of Splunk Web so users can browse to https://host/
+# without :8000. iptables (default) redirects 443 to 8000 on Ubuntu/Amazon;
+# nginx redirects 80 to 443 and proxies 443 to 8000 on any distribution;
+# none puts nothing in front. See roles/os-config/README.md.
+# splunk_web_frontend: iptables
+#
+# nginx certificate: by default certs/cert.pem + certs/privkey.pem from this
+# project (self-signed if missing). To use one already on the host instead:
+# splunk_web_frontend_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
+# splunk_web_frontend_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+#
+# "443 only": bind Splunk Web to 127.0.0.1 so it is reachable only through
+# nginx, not on :8000. Requires splunk_web_frontend: nginx.
+# splunk_web_loopback_only: false
+
 # Allow Splunk to check for updates.
 # check_for_updates: true
 

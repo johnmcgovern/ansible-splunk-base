@@ -96,6 +96,67 @@ argument_specs:
         type: str
         default: ""
         description: Same as above, for the Universal Forwarder.
+      splunk_web_frontend:
+        type: str
+        choices: [iptables, nginx, none]
+        default: iptables
+        description:
+          - >-
+            What sits in front of Splunk Web on tcp/8000, so users can browse
+            to https://host/ instead of https://host:8000/.
+          - >-
+            iptables redirects tcp/443 to 8000 with a NAT rule (Ubuntu and
+            Amazon Linux only); Splunk Web must serve TLS itself, and http://
+            on tcp/80 is not handled.
+          - >-
+            nginx installs nginx: tcp/80 redirects to https://, and tcp/443
+            terminates TLS and proxies to Splunk Web. Works on every supported
+            distribution, and opens http/https in firewalld where present.
+          - none puts nothing in front.
+          - >-
+            Switching away from iptables removes the redirect an earlier run
+            added.
+      splunk_web_frontend_cert:
+        type: str
+        default: "{{ playbook_dir }}/certs/cert.pem"
+        description:
+          - >-
+            Path on the controller to the certificate (PEM, chain after the
+            leaf) nginx serves. If it does not exist, a self-signed
+            certificate is generated on the host. nginx frontend only.
+      splunk_web_frontend_key:
+        type: str
+        default: "{{ playbook_dir }}/certs/privkey.pem"
+        description:
+          - Path on the controller to the private key for that certificate.
+      splunk_web_frontend_host_cert:
+        type: str
+        default: ""
+        description:
+          - >-
+            Path on the host to a certificate nginx should use as it is, such
+            as /etc/letsencrypt/live/<name>/fullchain.pem from certbot. When
+            this and splunk_web_frontend_host_key are both set, nothing is
+            uploaded or generated, and renewal is left to whatever manages the
+            certificate. nginx frontend only.
+      splunk_web_frontend_host_key:
+        type: str
+        default: ""
+        description:
+          - Path on the host to the private key for splunk_web_frontend_host_cert.
+      splunk_web_loopback_only:
+        type: bool
+        default: false
+        description:
+          - >-
+            Bind Splunk Web to 127.0.0.1 (server.socket_host in web.conf), so
+            it is reachable only through the nginx frontend on tcp/443 and no
+            longer on tcp/8000 from other hosts. Requires splunk_web_frontend
+            nginx.
+          - >-
+            Applied wherever web.conf is managed - core-install, and
+            os-config once Splunk is installed. Turning it back off removes
+            the setting. splunkd's management port (tcp/8089) is not changed.
 
   resolve-version:
     short_description: Derive installer version, filename, and checksum
@@ -160,6 +221,14 @@ argument_specs:
             Splunkd.service unit so an existing installation is left alone;
             upgrade omits it, because the unit is deliberately regenerated for
             the new release.
+
+  web-bind:
+    short_description: Bind Splunk Web to loopback, or undo it
+    description:
+      - >-
+        Sets server.socket_host = 127.0.0.1 in web.conf when
+        splunk_web_loopback_only is true, and removes that setting when it is
+        false. Does nothing until Splunk is installed.
 
   archive:
     short_description: Archive a directory into the backups directory

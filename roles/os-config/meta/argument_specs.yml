@@ -6,8 +6,9 @@ argument_specs:
     description:
       - >-
         Sets the hostname, creates the Splunk user, raises ulimits, disables
-        transparent hugepages, opens the web port, and optionally patches the
-        OS.
+        transparent hugepages, opens the web port, sets up what sits in front
+        of Splunk Web (an iptables redirect or nginx), and optionally patches
+        the OS.
       - See the splunk-common role for the shared variables this role also uses.
     options:
       os_update_packages:

@@ -1,0 +1,149 @@
+---
+# Sets up what sits in front of Splunk Web on tcp/8000, chosen by
+# splunk_web_frontend (iptables, nginx or none). Included from main.yml, and
+# from tls-config so nginx picks up a new certificate.
+
+
+# Checked up front so a bad combination fails before anything changes. The
+# same check runs in splunk-common's web-bind, for core-install's sake.
+- name: -web frontend- Require nginx in front of a loopback-only Splunk Web
+  ansible.builtin.assert:
+    that:
+      - splunk_web_frontend == 'nginx'
+    fail_msg: >-
+      splunk_web_loopback_only needs splunk_web_frontend: nginx. With
+      '{{ splunk_web_frontend }}', nothing outside this host could reach
+      Splunk Web.
+    quiet: true
+  when: splunk_web_loopback_only | bool
+
+
+#
+# iptables: redirect tcp/443 to 8000 (Ubuntu and Amazon Linux)
+#
+
+# Installed as a systemd oneshot rather than a bare iptables rule so it
+# survives a reboot: a rule added here at play time is lost on the next boot,
+# but the unit re-applies it. Ubuntu and Amazon Linux only - the RedHat family
+# reaches Splunk Web on tcp/8000 opened through firewalld.
+- name: -web redirect- Install the 443-to-8000 redirect
+  when:
+    - splunk_web_frontend == 'iptables'
+    - ansible_facts['distribution'] in ['Ubuntu', 'Amazon']
+  block:
+
+    - name: -web redirect- Install the 443-to-8000 redirect script
+      ansible.builtin.template:
+        src: splunk-web-redirect.j2
+        dest: /usr/local/bin/splunk-web-redirect
+        mode: '0754'
+      become: true
+
+    - name: -web redirect- Install the 443-to-8000 redirect systemd unit
+      ansible.builtin.template:
+        src: splunk-web-redirect.service.j2
+        dest: /etc/systemd/system/splunk-web-redirect.service
+        mode: '0644'
+      become: true
+      register: splunk_web_redirect_unit
+
+    - name: -web redirect- Reload the systemd daemon after a redirect unit change  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      become: true
+      when: splunk_web_redirect_unit is changed
+
+    - name: -web redirect- Enable the redirect at boot and apply it now
+      ansible.builtin.systemd_service:
+        name: splunk-web-redirect
+        enabled: true
+        state: started
+      become: true
+
+
+# Anything other than iptables: take out the redirect an earlier run added.
+# Left in place, the NAT rule would keep capturing tcp/443 before nginx could
+# see it. Keyed on the unit file, so a host that never had the redirect is
+# not touched.
+- name: -web redirect- Check for a redirect installed by an earlier run
+  ansible.builtin.stat:
+    path: /etc/systemd/system/splunk-web-redirect.service
+  register: splunk_web_redirect_installed
+  when: splunk_web_frontend != 'iptables'
+
+- name: -web redirect- Remove the 443-to-8000 redirect
+  when:
+    - splunk_web_frontend != 'iptables'
+    - splunk_web_redirect_installed.stat.exists
+  block:
+
+    - name: -web redirect- Stop and disable the redirect unit
+      ansible.builtin.systemd_service:
+        name: splunk-web-redirect
+        enabled: false
+        state: stopped
+      become: true
+
+    - name: -web redirect- Delete the 443-to-8000 NAT rule
+      ansible.builtin.iptables:
+        table: nat
+        chain: PREROUTING
+        protocol: tcp
+        destination_port: "443"
+        jump: REDIRECT
+        to_ports: "8000"
+        state: absent
+      become: true
+
+    - name: -web redirect- Remove the redirect unit and script
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      become: true
+      loop:
+        - /etc/systemd/system/splunk-web-redirect.service
+        - /usr/local/bin/splunk-web-redirect
+
+    - name: -web redirect- Reload the systemd daemon after removing the unit
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      become: true
+
+
+#
+# nginx: tcp/80 -> https://, tcp/443 -> Splunk Web
+#
+
+- name: -nginx- Configure nginx in front of Splunk Web
+  ansible.builtin.include_tasks: web-frontend-nginx.yml
+  when: splunk_web_frontend == 'nginx'
+
+# Leaving nginx: take our site out so nginx stops claiming tcp/80 and 443.
+# nginx itself stays installed - something else on the host may use it.
+- name: -nginx- Check for the Splunk Web site from an earlier run
+  ansible.builtin.stat:
+    path: /etc/nginx/conf.d/splunk-web.conf
+  register: splunk_web_nginx_site
+  when: splunk_web_frontend != 'nginx'
+
+- name: -nginx- Remove the Splunk Web site
+  ansible.builtin.file:
+    path: /etc/nginx/conf.d/splunk-web.conf
+    state: absent
+  become: true
+  notify: reload nginx
+  when:
+    - splunk_web_frontend != 'nginx'
+    - splunk_web_nginx_site.stat.exists
+
+
+#
+# Splunk Web on loopback only (splunk_web_loopback_only)
+#
+
+# Runs in every mode, so turning the flag off - or leaving nginx - also takes
+# the loopback binding back out. A no-op until Splunk is installed.
+- name: -web bind- Apply splunk_web_loopback_only to web.conf
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: web-bind

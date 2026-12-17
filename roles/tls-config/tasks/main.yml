@@ -72,3 +72,13 @@
     line: 'enableSplunkWebSSL = 1'
   become: true
   notify: restart splunk
+
+
+# With nginx in front of Splunk Web, nginx serves the same certificate and has
+# to switch to https for its hop to Splunk Web now that TLS is on. Re-run the
+# frontend tasks so both follow this change.
+- name: -nginx- Bring nginx in step with the new certificate
+  ansible.builtin.include_role:
+    name: os-config
+    tasks_from: web-frontend
+  when: splunk_web_frontend == 'nginx'

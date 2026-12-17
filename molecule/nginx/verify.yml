@@ -1,0 +1,62 @@
+---
+# nginx is running, http:// redirects to https://, https:// reaches the proxy,
+# and the iptables redirect from prepare.yml is gone.
+- name: Verify
+  hosts: all
+  become: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: The nginx service is running and enabled
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['nginx.service'].state == 'running'
+          - ansible_facts.services['nginx.service'].status == 'enabled'
+        fail_msg: nginx is not running and enabled
+
+    - name: Request http://localhost/
+      ansible.builtin.uri:
+        url: http://localhost/en-US/
+        follow_redirects: none
+        status_code: 301
+      register: frontend_http
+
+    - name: The http:// request redirects to the same path on https://
+      ansible.builtin.assert:
+        that:
+          - frontend_http.location == 'https://localhost/en-US/'
+        fail_msg: "unexpected redirect target {{ frontend_http.location }}"
+
+    # Nothing listens on tcp/8000 in the container, so a 502 from nginx is the
+    # proof that TLS terminated and the request was proxied.
+    - name: Request https://localhost/
+      ansible.builtin.uri:
+        url: https://localhost/
+        validate_certs: false
+        status_code: 502
+
+    - name: Stat the iptables redirect unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/splunk-web-redirect.service
+      register: redirect_unit
+
+    - name: The iptables redirect unit was removed
+      ansible.builtin.assert:
+        that:
+          - not redirect_unit.stat.exists
+        fail_msg: the splunk-web-redirect unit is still installed
+
+    - name: Look for the 443-to-8000 NAT rule
+      ansible.builtin.command: iptables -t nat -C PREROUTING -p tcp --dport 443 -j REDIRECT --to-ports 8000
+      register: redirect_rule
+      changed_when: false
+      failed_when: false
+      when: ansible_facts['distribution'] in ['Ubuntu', 'Amazon']
+
+    - name: The 443-to-8000 NAT rule was removed
+      ansible.builtin.assert:
+        that:
+          - redirect_rule.rc != 0
+        fail_msg: the 443-to-8000 NAT rule is still present
+      when: ansible_facts['distribution'] in ['Ubuntu', 'Amazon']

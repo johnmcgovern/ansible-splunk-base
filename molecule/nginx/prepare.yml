@@ -1,0 +1,24 @@
+---
+# Start from the default frontend, so the converge (with nginx) also has to
+# remove the iptables redirect. iptables is installed for the same reason the
+# default scenario installs it: the base images do not ship it.
+- name: Prepare
+  hosts: all
+  become: true
+  tasks:
+    - name: Refresh the apt cache (Debian family)
+      ansible.builtin.apt:
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install iptables so the redirect can be added and then removed
+      ansible.builtin.package:
+        name: iptables
+        state: present
+      when: ansible_facts['distribution'] in ['Ubuntu', 'Amazon']
+
+    - name: Apply os-config with the iptables frontend
+      ansible.builtin.include_role:
+        name: os-config
+      vars:
+        splunk_web_frontend: iptables

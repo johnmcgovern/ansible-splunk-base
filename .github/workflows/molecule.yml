@@ -9,7 +9,7 @@ name: Molecule
 
 jobs:
   molecule:
-    name: converge & idempotence (${{ matrix.distro }})
+    name: ${{ matrix.scenario }} (${{ matrix.distro }})
     runs-on: ubuntu-latest
 
     strategy:
@@ -28,6 +28,12 @@ jobs:
           - ubuntu2404
           - rockylinux9
           - amazonlinux2023
+        # default - os-config with the default iptables frontend
+        # nginx   - os-config with splunk_web_frontend: nginx, starting from a
+        #           host that already has the iptables redirect
+        scenario:
+          - default
+          - nginx
 
     steps:
       - name: Check out the repository
@@ -45,6 +51,6 @@ jobs:
         run: ansible-galaxy collection install community.docker
 
       - name: Converge, then re-run to confirm no changes, then verify
-        run: molecule test
+        run: molecule test -s ${{ matrix.scenario }}
         env:
           MOLECULE_DISTRO: ${{ matrix.distro }}

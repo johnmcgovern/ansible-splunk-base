@@ -1,0 +1,65 @@
+---
+# Binds Splunk Web to loopback (server.socket_host = 127.0.0.1 in web.conf)
+# when splunk_web_loopback_only is true, and removes that line when it is
+# false. Included from core-install, and from os-config's frontend tasks so
+# the setting follows the flag on an installed host.
+
+- name: -web bind- Require nginx in front of a loopback-only Splunk Web
+  ansible.builtin.assert:
+    that:
+      - splunk_web_frontend == 'nginx'
+    fail_msg: >-
+      splunk_web_loopback_only needs splunk_web_frontend: nginx. With
+      '{{ splunk_web_frontend }}', nothing outside this host could reach
+      Splunk Web.
+    quiet: true
+  when: splunk_web_loopback_only | bool
+
+# Before core-install has run there is no web.conf to manage; core-install
+# includes this file itself once it writes one.
+- name: -web bind- Check whether Splunk is installed
+  ansible.builtin.stat:
+    path: "{{ splunk_home }}/etc/system/local"
+  register: splunk_web_bind_local_dir
+  become: true
+
+# Same shape as tls-config's: "create" covers an install with no web.conf yet,
+# and 0600 matches the mode Splunk sets once web.conf holds an sslPassword.
+- name: -web bind- Ensure web.conf exists and contains the [settings] stanza
+  ansible.builtin.lineinfile:
+    path: "{{ splunk_home }}/etc/system/local/web.conf"
+    line: "[settings]"
+    create: true
+    owner: "{{ os_user }}"
+    group: "{{ os_group }}"
+    mode: '0600'
+  become: true
+  notify: restart splunk
+  when:
+    - splunk_web_bind_local_dir.stat.exists
+    - splunk_web_loopback_only | bool
+
+- name: -web bind- Bind Splunk Web to 127.0.0.1
+  ansible.builtin.lineinfile:
+    path: "{{ splunk_home }}/etc/system/local/web.conf"
+    regexp: '^server\.socket_host\s*='
+    insertafter: '^\[settings\]'
+    line: server.socket_host = 127.0.0.1
+  become: true
+  notify: restart splunk
+  when:
+    - splunk_web_bind_local_dir.stat.exists
+    - splunk_web_loopback_only | bool
+
+# Only the exact line written above is removed, so a server.socket_host set by
+# hand to something else is left alone.
+- name: -web bind- Stop binding Splunk Web to 127.0.0.1
+  ansible.builtin.lineinfile:
+    path: "{{ splunk_home }}/etc/system/local/web.conf"
+    regexp: '^server\.socket_host\s*=\s*127\.0\.0\.1\s*$'
+    state: absent
+  become: true
+  notify: restart splunk
+  when:
+    - splunk_web_bind_local_dir.stat.exists
+    - not splunk_web_loopback_only | bool

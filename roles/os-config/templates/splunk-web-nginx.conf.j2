@@ -1,0 +1,48 @@
+# {{ ansible_managed }}
+#
+# nginx in front of Splunk Web: http:// is redirected to https://, and https://
+# is proxied to Splunk Web on 127.0.0.1:8000 ({{ splunk_web_upstream_scheme }},
+# matching enableSplunkWebSSL in web.conf).
+
+server {
+    listen 80 default_server;
+    server_name _;
+
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl default_server;
+    server_name _;
+
+    ssl_certificate     {{ splunk_web_frontend_ssl_cert }};
+    ssl_certificate_key {{ splunk_web_frontend_ssl_key }};
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SplunkWeb:10m;
+
+    # Splunk enforces its own limit on app and lookup uploads.
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass {{ splunk_web_upstream_scheme }}://127.0.0.1:8000;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP         $remote_addr;
+
+        # Splunk Web builds absolute redirects from its own scheme. When it
+        # serves plain http behind this proxy, turn them back into https.
+        proxy_redirect http://$host/ https://$host/;
+
+        # Long-running searches and dashboard polls.
+        proxy_read_timeout 300s;
+{% if splunk_web_upstream_scheme == 'https' %}
+
+        # Splunk Web's certificate is for clients, not for this hop over
+        # loopback, so it is not verified here.
+        proxy_ssl_verify off;
+{% endif %}
+    }
+}

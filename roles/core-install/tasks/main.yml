@@ -138,6 +138,11 @@
   when: not check_for_updates
   notify: restart splunk
 
+- name: -web.conf- Apply splunk_web_loopback_only
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: web-bind
+
 - name: -server.conf- Specify the WiredTiger KVstore storage engine in >= 8.1
   ansible.builtin.template:
     src: server.conf.j2
