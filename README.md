@@ -257,6 +257,12 @@ Most recently verified against Splunk 10.6.0.5:
   frontend, then os-config switching to nginx, loopback-only on, and back to
   iptables - each step verified from another host and re-run at
   `changed=0`.
+- Ubuntu 24.04 and RHEL 9.9 (2.2.0) - certificates from a certbot-style
+  `/etc/letsencrypt/live/` layout via `splunk_web_host_cert` /
+  `splunk_web_host_key`, served by both tls-config (8000) and nginx (443),
+  with `splunk_web_certbot_hook` carrying simulated renewals through to both.
+  Also tls-config run straight after a fresh install, which no longer loses
+  web.conf settings to Splunk's start-up rewrite.
 
 Not yet re-verified on 10.6: the Universal Forwarder roles, and the 10.4.2 to
 10.6 upgrade on the RedHat family.

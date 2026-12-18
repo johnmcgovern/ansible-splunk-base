@@ -7,6 +7,28 @@ to as 1.x for convenience.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-17
+
+### Upgrading from 2.1.x
+
+- **Nothing breaks.** Every 2.1.x setting keeps working; the old certificate
+  inputs only add a deprecation warning to each run.
+- **Move off the `certs/` directory before 3.0.** If you rely on
+  `certs/cert.pem` and `certs/privkey.pem`, point `splunk_web_cert` /
+  `splunk_web_key` at those files (or anywhere else on the controller), or
+  use `splunk_web_host_cert` / `splunk_web_host_key` for a certificate
+  already on the host, such as one managed by certbot.
+- **Rename the 2.1.0 nginx certificate variables before 3.0:**
+  `splunk_web_frontend_host_cert` / `_host_key` become `splunk_web_host_cert`
+  / `splunk_web_host_key`, and `splunk_web_frontend_cert` / `_key` become
+  `splunk_web_cert` / `splunk_web_key`. The new names also apply to
+  tls-config, which the old ones never did.
+- **tls-config with no certificate configured now fails up front** with a
+  message naming the variables, instead of failing on a missing
+  `certs/cert.pem`.
+- tls-config and the loopback-only setting may now pause for up to a minute
+  when Splunk has just started (see Fixed).
+
 ### Added
 
 - Shared certificate variables for Splunk Web, read by both the nginx frontend
