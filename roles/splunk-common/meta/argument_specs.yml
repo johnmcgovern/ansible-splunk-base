@@ -257,6 +257,15 @@ argument_specs:
         splunk_web_loopback_only is true, and removes that setting when it is
         false. Does nothing until Splunk is installed.
 
+  wait-web-conf:
+    short_description: Wait until splunkd has stopped rewriting web.conf
+    description:
+      - >-
+        Splunk 10.x rewrites web.conf from memory for several seconds after
+        each start, losing edits made on disk meanwhile. When splunkd is
+        running, waits until it has been up 60 seconds and web.conf has not
+        changed for 10 (at most 300 seconds). Returns at once otherwise.
+
   resolve-web-cert:
     short_description: Decide where the Splunk Web certificate comes from
     description:

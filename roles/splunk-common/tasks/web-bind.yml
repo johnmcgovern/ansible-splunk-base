@@ -23,6 +23,10 @@
   register: splunk_web_bind_local_dir
   become: true
 
+- name: -web bind- Wait until splunkd is not rewriting web.conf
+  ansible.builtin.include_tasks: wait-web-conf.yml
+  when: splunk_web_bind_local_dir.stat.exists
+
 # Same shape as tls-config's: "create" covers an install with no web.conf yet,
 # and 0600 matches the mode Splunk sets once web.conf holds an sslPassword.
 - name: -web bind- Ensure web.conf exists and contains the [settings] stanza

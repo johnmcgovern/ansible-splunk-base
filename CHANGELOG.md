@@ -27,6 +27,17 @@ to as 1.x for convenience.
 - tls-config fails with a clear message when no certificate is configured,
   instead of failing on a missing `certs/cert.pem`.
 
+### Fixed
+
+- tls-config could lose `privKeyPath` (and on some hosts `enableSplunkWebSSL`)
+  when run soon after Splunk started, most easily right after a fresh install.
+  Splunk 10.x rewrites `web.conf` from memory for several seconds after every
+  start while it registers its `[expose:...]` stanzas, overwriting edits made
+  on disk in that window; Splunk Web then came up without its key, or on plain
+  http. tls-config and the loopback-only setting now wait until splunkd has
+  been up a minute and `web.conf` has stopped changing before editing it
+  (immediate on a settled instance).
+
 ### Deprecated
 
 - The `certs/` directory (`certs/cert.pem` + `certs/privkey.pem`). Still read

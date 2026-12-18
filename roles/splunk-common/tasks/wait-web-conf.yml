@@ -1,0 +1,41 @@
+---
+# Splunk 10.x rewrites $SPLUNK_HOME/etc/system/local/web.conf for several
+# seconds after every start: internal components register their endpoints as
+# [expose:...] stanzas, and each registration writes the whole file back from
+# splunkd's in-memory copy. An edit made on disk during that window is lost -
+# seen on 10.6 as tls-config's privKeyPath vanishing right after a fresh
+# install. Splunk logs no "finished" marker, so wait until splunkd has been up
+# a while and web.conf has stopped changing. Returns at once when Splunk is
+# not running or has long since settled.
+- name: -web.conf- Wait for splunkd to finish rewriting web.conf after a start
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      pidfile="{{ splunk_home }}/var/run/splunk/splunkd.pid"
+      conf="{{ splunk_home }}/etc/system/local/web.conf"
+      min_uptime=60
+      quiet=10
+      deadline=$(( $(date +%s) + 300 ))
+      start=$(date +%s)
+      while :; do
+        pid=$(head -n1 "$pidfile" 2>/dev/null || true)
+        if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+          echo "splunkd not running"
+          exit 0
+        fi
+        uptime=$(ps -o etimes= -p "$pid" | tr -d ' ')
+        idle=$(( $(date +%s) - $(stat -c %Y "$conf" 2>/dev/null || echo 0) ))
+        if [ "${uptime:-0}" -ge "$min_uptime" ] && [ "$idle" -ge "$quiet" ]; then
+          echo "settled after $(( $(date +%s) - start ))s"
+          exit 0
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+          echo "web.conf still changing after 300s (splunkd up ${uptime}s)" >&2
+          exit 1
+        fi
+        sleep 2
+      done
+  register: splunk_web_conf_wait
+  changed_when: false
+  become: true

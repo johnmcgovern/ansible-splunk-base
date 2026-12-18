@@ -105,6 +105,13 @@
   vars:
     certbot_hook_kind: splunk
 
+# Splunk rewrites web.conf for a while after each start, and would drop the
+# edits below if they landed in that window (see splunk-common's
+# wait-web-conf).
+- name: -config updates- Wait until splunkd is not rewriting web.conf
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: wait-web-conf
 
 # "create: yes" means this role also works on a host where web.conf does not
 # exist yet (i.e. run standalone, without core-install having run first).
