@@ -65,18 +65,34 @@ splunk_uf_tgz_checksum: ""
 # Switching away from iptables removes the redirect rule this project added.
 splunk_web_frontend: iptables
 
-# Certificate and private key nginx serves on tcp/443, read from the Ansible
-# controller. The defaults are the same files tls-config installs into Splunk
-# Web. If the certificate is missing, nginx gets a self-signed one generated on
-# the host instead.
-splunk_web_frontend_cert: "{{ playbook_dir }}/certs/cert.pem"
-splunk_web_frontend_key: "{{ playbook_dir }}/certs/privkey.pem"
+# The certificate for Splunk Web, used by nginx (splunk_web_frontend: nginx)
+# and by tls-config. Set one pair:
+#
+#   splunk_web_host_cert / splunk_web_host_key - files already on the host,
+#     such as certbot's /etc/letsencrypt/live/<name>/fullchain.pem and
+#     privkey.pem. nginx uses them where they are; tls-config copies them into
+#     $SPLUNK_HOME/etc/auth/mycerts (splunkd cannot read certbot's directory).
+#   splunk_web_cert / splunk_web_key - files on the controller, uploaded.
+#
+# With neither, nginx generates a self-signed certificate and tls-config
+# fails. The certs/cert.pem + certs/privkey.pem convention of earlier releases
+# still works if those files exist, with a deprecation warning; it is removed
+# in 3.0.
+splunk_web_host_cert: ""
+splunk_web_host_key: ""
+splunk_web_cert: ""
+splunk_web_key: ""
 
-# Or point nginx at a certificate that already lives on the host, such as one
-# certbot manages (/etc/letsencrypt/live/<name>/fullchain.pem and privkey.pem).
-# When both are set, nginx uses those paths as they are: nothing is uploaded or
-# generated, and renewing the certificate (and reloading nginx) is left to
-# whatever manages it.
+# Install a certbot deploy hook that brings nginx (reload) or Splunk Web
+# (re-copy and restart) up to date whenever certbot renews the certificate
+# named by splunk_web_host_cert. Only acts on that certificate's lineage.
+# Requests and renews nothing itself - certbot stays in charge of that.
+splunk_web_certbot_hook: false
+
+# DEPRECATED (2.1.0 names, removed in 3.0): nginx-only versions of the above.
+# Still honoured for nginx, with a warning.
+splunk_web_frontend_cert: ""
+splunk_web_frontend_key: ""
 splunk_web_frontend_host_cert: ""
 splunk_web_frontend_host_key: ""
 

@@ -1,5 +1,23 @@
 ---
 
+# See splunk-common's resolve-web-cert for where the certificate can come
+# from. Splunk Web needs one, so unlike nginx there is no self-signed fallback.
+- name: -SSL Certs- Work out where the certificate comes from
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: resolve-web-cert
+  vars:
+    web_cert_consumer: splunk
+
+- name: -SSL Certs- Fail if no certificate is configured
+  ansible.builtin.fail:
+    msg: >-
+      tls-config needs a certificate. Set splunk_web_host_cert /
+      splunk_web_host_key to files on the host (for example certbot's
+      /etc/letsencrypt/live/<name>/fullchain.pem and privkey.pem), or
+      splunk_web_cert / splunk_web_key to files on the controller.
+  when: splunk_web_cert_source == 'none'
+
 - name: Create {{ splunk_home }}/etc/auth/mycerts dir
   ansible.builtin.file:
     path: "{{ splunk_home }}/etc/auth/mycerts/"
@@ -9,26 +27,83 @@
     group: "{{ os_group }}"
   become: true
 
-- name: -SSL Certs- Upload public key file (mycerts/cert.pem)
-  ansible.builtin.copy:
-    src: "certs/cert.pem"
-    dest: "{{ splunk_home }}/etc/auth/mycerts/cert.pem"
-    mode: '0640'
-    owner: "{{ os_user }}"
-    group: "{{ os_group }}"
-  become: true
-  notify: restart splunk
+- name: -SSL Certs- Upload the certificate from the controller
+  when: splunk_web_cert_source == 'controller'
+  block:
 
-- name: -SSL Certs- Upload private key file (mycerts/privkey.pem)
-  ansible.builtin.copy:
-    src: "certs/privkey.pem"
-    dest: "{{ splunk_home }}/etc/auth/mycerts/privkey.pem"
-    mode: '0600'
-    owner: "{{ os_user }}"
-    group: "{{ os_group }}"
-  become: true
-  no_log: true
-  notify: restart splunk
+    - name: -SSL Certs- Upload public key file (mycerts/cert.pem)
+      ansible.builtin.copy:
+        src: "{{ splunk_web_cert_path }}"
+        dest: "{{ splunk_home }}/etc/auth/mycerts/cert.pem"
+        mode: '0640'
+        owner: "{{ os_user }}"
+        group: "{{ os_group }}"
+      become: true
+      notify: restart splunk
+
+    - name: -SSL Certs- Upload private key file (mycerts/privkey.pem)
+      ansible.builtin.copy:
+        src: "{{ splunk_web_key_path }}"
+        dest: "{{ splunk_home }}/etc/auth/mycerts/privkey.pem"
+        mode: '0600'
+        owner: "{{ os_user }}"
+        group: "{{ os_group }}"
+      become: true
+      no_log: true
+      notify: restart splunk
+
+# A certificate on the host is copied rather than referenced: certbot keeps
+# its files under a root-only directory that splunkd, running as os_user,
+# cannot read. certbot's live/ entries are symlinks into archive/, so the
+# copy is taken from the file each one points at.
+- name: -SSL Certs- Copy the certificate already on the host
+  when: splunk_web_cert_source == 'host'
+  block:
+
+    - name: -SSL Certs- Resolve the certificate files on the host
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: splunk_web_tls_host_files
+      become: true
+      loop:
+        - "{{ splunk_web_cert_path }}"
+        - "{{ splunk_web_key_path }}"
+
+    - name: -SSL Certs- Copy the certificate into mycerts/cert.pem
+      ansible.builtin.copy:
+        src: >-
+          {{ splunk_web_tls_host_files.results[0].stat.lnk_source
+             if splunk_web_tls_host_files.results[0].stat.islnk
+             else splunk_web_cert_path }}
+        dest: "{{ splunk_home }}/etc/auth/mycerts/cert.pem"
+        remote_src: true
+        mode: '0640'
+        owner: "{{ os_user }}"
+        group: "{{ os_group }}"
+      become: true
+      notify: restart splunk
+
+    - name: -SSL Certs- Copy the private key into mycerts/privkey.pem
+      ansible.builtin.copy:
+        src: >-
+          {{ splunk_web_tls_host_files.results[1].stat.lnk_source
+             if splunk_web_tls_host_files.results[1].stat.islnk
+             else splunk_web_key_path }}
+        dest: "{{ splunk_home }}/etc/auth/mycerts/privkey.pem"
+        remote_src: true
+        mode: '0600'
+        owner: "{{ os_user }}"
+        group: "{{ os_group }}"
+      become: true
+      no_log: true
+      notify: restart splunk
+
+- name: -SSL Certs- Install or remove the certbot deploy hook for Splunk Web
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: certbot-hook
+  vars:
+    certbot_hook_kind: splunk
 
 
 # "create: yes" means this role also works on a host where web.conf does not

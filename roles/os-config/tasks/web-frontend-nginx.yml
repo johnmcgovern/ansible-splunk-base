@@ -41,43 +41,24 @@
 # Certificate
 #
 
-# A certificate already on the host (e.g. from certbot) is used where it is.
-# Otherwise one is uploaded from the controller, or generated self-signed, into
-# /etc/nginx/ssl.
-- name: -nginx- Choose the certificate nginx serves
-  ansible.builtin.set_fact:
-    splunk_web_frontend_use_host_cert: >-
-      {{ splunk_web_frontend_host_cert | length > 0
-         and splunk_web_frontend_host_key | length > 0 }}
-
-- name: -nginx- Check the certificate on the host exists
-  ansible.builtin.stat:
-    path: "{{ item }}"
-  register: splunk_web_frontend_host_cert_files
-  become: true
-  loop:
-    - "{{ splunk_web_frontend_host_cert }}"
-    - "{{ splunk_web_frontend_host_key }}"
-  when: splunk_web_frontend_use_host_cert | bool
-
-- name: -nginx- Fail if the certificate on the host is missing
-  ansible.builtin.assert:
-    that:
-      - item.stat.exists
-    fail_msg: "{{ item.item }} does not exist on {{ inventory_hostname }}"
-    quiet: true
-  loop: "{{ splunk_web_frontend_host_cert_files.results | default([]) }}"
-  loop_control:
-    label: "{{ item.item }}"
-  when: splunk_web_frontend_use_host_cert | bool
+# See splunk-common's resolve-web-cert for the order: a certificate already on
+# the host (e.g. from certbot) is used where it is; one on the controller is
+# uploaded into /etc/nginx/ssl; with neither, a self-signed one is generated
+# there once.
+- name: -nginx- Work out where the certificate comes from
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: resolve-web-cert
+  vars:
+    web_cert_consumer: nginx
 
 - name: -nginx- Set the certificate paths nginx uses
   ansible.builtin.set_fact:
     splunk_web_frontend_ssl_cert: >-
-      {{ splunk_web_frontend_host_cert if splunk_web_frontend_use_host_cert | bool
+      {{ splunk_web_cert_path if splunk_web_cert_source == 'host'
          else '/etc/nginx/ssl/splunk-web.crt' }}
     splunk_web_frontend_ssl_key: >-
-      {{ splunk_web_frontend_host_key if splunk_web_frontend_use_host_cert | bool
+      {{ splunk_web_key_path if splunk_web_cert_source == 'host'
          else '/etc/nginx/ssl/splunk-web.key' }}
 
 - name: -nginx- Create the nginx certificate directory
@@ -88,25 +69,15 @@
     group: root
     mode: '0700'
   become: true
-  when: not splunk_web_frontend_use_host_cert | bool
-
-- name: -nginx- Check for a certificate on the controller
-  ansible.builtin.stat:
-    path: "{{ splunk_web_frontend_cert }}"
-  register: splunk_web_frontend_cert_file
-  delegate_to: localhost
-  become: false
-  when: not splunk_web_frontend_use_host_cert | bool
+  when: splunk_web_cert_source != 'host'
 
 - name: -nginx- Install the certificate from the controller
-  when:
-    - not splunk_web_frontend_use_host_cert | bool
-    - splunk_web_frontend_cert_file.stat.exists
+  when: splunk_web_cert_source == 'controller'
   block:
 
     - name: -nginx- Upload the certificate
       ansible.builtin.copy:
-        src: "{{ splunk_web_frontend_cert }}"
+        src: "{{ splunk_web_cert_path }}"
         dest: /etc/nginx/ssl/splunk-web.crt
         owner: root
         group: root
@@ -116,7 +87,7 @@
 
     - name: -nginx- Upload the private key
       ansible.builtin.copy:
-        src: "{{ splunk_web_frontend_key }}"
+        src: "{{ splunk_web_key_path }}"
         dest: /etc/nginx/ssl/splunk-web.key
         owner: root
         group: root
@@ -136,9 +107,7 @@
   ansible.builtin.stat:
     path: /usr/bin/openssl
   register: splunk_web_frontend_openssl
-  when:
-    - not splunk_web_frontend_use_host_cert | bool
-    - not splunk_web_frontend_cert_file.stat.exists
+  when: splunk_web_cert_source == 'none'
 
 - name: -nginx- Install the openssl CLI
   ansible.builtin.package:
@@ -146,8 +115,7 @@
     state: present
   become: true
   when:
-    - not splunk_web_frontend_use_host_cert | bool
-    - not splunk_web_frontend_cert_file.stat.exists
+    - splunk_web_cert_source == 'none'
     - not splunk_web_frontend_openssl.stat.exists
 
 - name: -nginx- Generate a self-signed certificate
@@ -161,9 +129,14 @@
     creates: /etc/nginx/ssl/splunk-web.crt
   become: true
   notify: reload nginx
-  when:
-    - not splunk_web_frontend_use_host_cert | bool
-    - not splunk_web_frontend_cert_file.stat.exists
+  when: splunk_web_cert_source == 'none'
+
+- name: -nginx- Install or remove the certbot deploy hook for nginx
+  ansible.builtin.include_role:
+    name: splunk-common
+    tasks_from: certbot-hook
+  vars:
+    certbot_hook_kind: nginx
 
 
 #

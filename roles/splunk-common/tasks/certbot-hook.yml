@@ -1,0 +1,45 @@
+---
+# Installs, or removes, a certbot deploy hook that brings nginx or Splunk Web
+# up to date after certbot renews the certificate in use. Callers pass:
+#
+#   certbot_hook_kind - 'nginx' or 'splunk'
+#
+# and must have run resolve-web-cert first. The hook is installed only when
+# splunk_web_certbot_hook is true and the certificate is one on the host;
+# otherwise a hook this project installed earlier is removed.
+
+- name: -certbot hook- Set the hook path
+  ansible.builtin.set_fact:
+    splunk_web_certbot_hook_path: >-
+      /etc/letsencrypt/renewal-hooks/deploy/50-ansible-splunk-{{ certbot_hook_kind }}.sh
+
+- name: -certbot hook- Install the deploy hook
+  when:
+    - splunk_web_certbot_hook | bool
+    - splunk_web_cert_source == 'host'
+  block:
+
+    - name: -certbot hook- Create the certbot deploy hook directory
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/deploy
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      become: true
+
+    - name: -certbot hook- Install the {{ certbot_hook_kind }} deploy hook
+      ansible.builtin.template:
+        src: certbot-deploy-hook.sh.j2
+        dest: "{{ splunk_web_certbot_hook_path }}"
+        owner: root
+        group: root
+        mode: '0755'
+      become: true
+
+- name: -certbot hook- Remove a deploy hook installed by an earlier run
+  ansible.builtin.file:
+    path: "{{ splunk_web_certbot_hook_path }}"
+    state: absent
+  become: true
+  when: not (splunk_web_certbot_hook | bool and splunk_web_cert_source == 'host')

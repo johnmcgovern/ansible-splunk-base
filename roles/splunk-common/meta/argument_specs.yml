@@ -116,34 +116,61 @@ argument_specs:
           - >-
             Switching away from iptables removes the redirect an earlier run
             added.
-      splunk_web_frontend_cert:
+      splunk_web_host_cert:
         type: str
-        default: "{{ playbook_dir }}/certs/cert.pem"
+        default: ""
         description:
           - >-
-            Path on the controller to the certificate (PEM, chain after the
-            leaf) nginx serves. If it does not exist, a self-signed
-            certificate is generated on the host. nginx frontend only.
+            Path on the host to the Splunk Web certificate (PEM, chain after
+            the leaf), such as certbot's
+            /etc/letsencrypt/live/<name>/fullchain.pem. Used by nginx where it
+            is, and copied into $SPLUNK_HOME/etc/auth/mycerts by tls-config.
+            Takes precedence over splunk_web_cert.
+      splunk_web_host_key:
+        type: str
+        default: ""
+        description: Path on the host to the private key for splunk_web_host_cert.
+      splunk_web_cert:
+        type: str
+        default: ""
+        description:
+          - >-
+            Path on the controller to the Splunk Web certificate, uploaded by
+            nginx and tls-config. With neither this nor splunk_web_host_cert,
+            nginx generates a self-signed certificate and tls-config fails.
+          - >-
+            certs/cert.pem and certs/privkey.pem in the project are still read
+            when present and nothing else is set, with a deprecation warning;
+            that is removed in 3.0.
+      splunk_web_key:
+        type: str
+        default: ""
+        description: Path on the controller to the private key for splunk_web_cert.
+      splunk_web_certbot_hook:
+        type: bool
+        default: false
+        description:
+          - >-
+            Install a certbot deploy hook that reloads nginx, or re-copies the
+            certificate and restarts Splunk Web, when certbot renews the
+            certificate in splunk_web_host_cert. Only for a certificate on the
+            host. The project never requests or renews certificates itself.
+      splunk_web_frontend_cert:
+        type: str
+        default: ""
+        description: DEPRECATED (removed in 3.0) - use splunk_web_cert. nginx only.
       splunk_web_frontend_key:
         type: str
-        default: "{{ playbook_dir }}/certs/privkey.pem"
-        description:
-          - Path on the controller to the private key for that certificate.
+        default: ""
+        description: DEPRECATED (removed in 3.0) - use splunk_web_key. nginx only.
       splunk_web_frontend_host_cert:
         type: str
         default: ""
-        description:
-          - >-
-            Path on the host to a certificate nginx should use as it is, such
-            as /etc/letsencrypt/live/<name>/fullchain.pem from certbot. When
-            this and splunk_web_frontend_host_key are both set, nothing is
-            uploaded or generated, and renewal is left to whatever manages the
-            certificate. nginx frontend only.
+        description: DEPRECATED (removed in 3.0) - use splunk_web_host_cert. nginx only.
       splunk_web_frontend_host_key:
         type: str
         default: ""
-        description:
-          - Path on the host to the private key for splunk_web_frontend_host_cert.
+        description: DEPRECATED (removed in 3.0) - use splunk_web_host_key. nginx only.
       splunk_web_loopback_only:
         type: bool
         default: false
@@ -230,6 +257,36 @@ argument_specs:
         splunk_web_loopback_only is true, and removes that setting when it is
         false. Does nothing until Splunk is installed.
 
+  resolve-web-cert:
+    short_description: Decide where the Splunk Web certificate comes from
+    description:
+      - >-
+        Sets splunk_web_cert_source (host, controller or none),
+        splunk_web_cert_path and splunk_web_key_path from the splunk_web_*
+        certificate variables, the deprecated nginx-only names, or the
+        deprecated certs/ directory, and checks the files exist.
+    options:
+      web_cert_consumer:
+        type: str
+        required: true
+        choices: [nginx, splunk]
+        description: >-
+          Who the certificate is for. The deprecated splunk_web_frontend_*
+          names are honoured only for nginx.
+
+  certbot-hook:
+    short_description: Install or remove a certbot deploy hook
+    description:
+      - >-
+        Installs a deploy hook under /etc/letsencrypt/renewal-hooks/deploy when
+        splunk_web_certbot_hook is true and the certificate is on the host, and
+        removes one installed earlier otherwise. Run resolve-web-cert first.
+    options:
+      certbot_hook_kind:
+        type: str
+        required: true
+        choices: [nginx, splunk]
+        description: Reload nginx, or re-copy the certificate and restart Splunk.
   archive:
     short_description: Archive a directory into the backups directory
     description:

@@ -7,6 +7,36 @@ to as 1.x for convenience.
 
 ## [Unreleased]
 
+### Added
+
+- Shared certificate variables for Splunk Web, read by both the nginx frontend
+  and tls-config: `splunk_web_host_cert` / `splunk_web_host_key` for a
+  certificate already on the host (such as certbot's
+  `/etc/letsencrypt/live/<name>/`), and `splunk_web_cert` / `splunk_web_key`
+  for files on the controller. nginx uses a host certificate where it is;
+  tls-config copies it into `$SPLUNK_HOME/etc/auth/mycerts`, since splunkd
+  cannot read certbot's root-only directory. A certificate set without its key
+  (or the reverse) now fails instead of falling back silently.
+- `splunk_web_certbot_hook`: installs a certbot deploy hook that reloads nginx,
+  or re-copies the certificate and restarts Splunk, when certbot renews the
+  certificate in `splunk_web_host_cert`. The project still never requests or
+  renews certificates itself.
+
+### Changed
+
+- tls-config fails with a clear message when no certificate is configured,
+  instead of failing on a missing `certs/cert.pem`.
+
+### Deprecated
+
+- The `certs/` directory (`certs/cert.pem` + `certs/privkey.pem`). Still read
+  when present and no certificate variables are set, with a warning on every
+  run; removed in 3.0.
+- `splunk_web_frontend_cert`, `splunk_web_frontend_key`,
+  `splunk_web_frontend_host_cert` and `splunk_web_frontend_host_key` (added in
+  2.1.0), in favour of the shared `splunk_web_*` names above. Still honoured
+  for nginx, with a warning; removed in 3.0.
+
 ## [2.1.0] - 2026-12-17
 
 ### Upgrading from 2.0.x

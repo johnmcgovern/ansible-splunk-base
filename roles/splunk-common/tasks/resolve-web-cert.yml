@@ -1,0 +1,156 @@
+---
+# Decides where the Splunk Web certificate comes from, for nginx (the
+# frontend) or for Splunk Web itself (tls-config). Callers pass:
+#
+#   web_cert_consumer - 'nginx' or 'splunk'
+#
+# and get back:
+#
+#   splunk_web_cert_source - 'host', 'controller' or 'none'
+#   splunk_web_cert_path   - the certificate (on the host, or the controller)
+#   splunk_web_key_path    - its private key
+#
+# In order of preference:
+#   1. splunk_web_host_cert / _host_key - files already on the host, such as
+#      certbot's /etc/letsencrypt/live/<name>/fullchain.pem and privkey.pem.
+#   2. splunk_web_cert / _key - files on the controller, uploaded.
+#   3. DEPRECATED: certs/cert.pem and certs/privkey.pem in the project, if
+#      present. Still honoured, with a warning; removed in 3.0.
+#
+# For nginx only, the 2.1.0 names splunk_web_frontend_host_cert / _host_key and
+# splunk_web_frontend_cert / _key still work in place of 1 and 2, with a
+# deprecation warning.
+
+# A certificate without its key (or the reverse) is a typo, not a request
+# for the next source down - fail rather than quietly fall back.
+- name: -web cert- Fail on a certificate set without its key, or the reverse
+  ansible.builtin.assert:
+    that:
+      - (item.0 | length > 0) == (item.1 | length > 0)
+    fail_msg: "{{ item.2 }} must be set together."
+    quiet: true
+  loop:
+    - ["{{ splunk_web_host_cert }}", "{{ splunk_web_host_key }}", "splunk_web_host_cert and splunk_web_host_key"]
+    - ["{{ splunk_web_cert }}", "{{ splunk_web_key }}", "splunk_web_cert and splunk_web_key"]
+    - ["{{ splunk_web_frontend_host_cert }}", "{{ splunk_web_frontend_host_key }}", "splunk_web_frontend_host_cert and splunk_web_frontend_host_key"]
+    - ["{{ splunk_web_frontend_cert }}", "{{ splunk_web_frontend_key }}", "splunk_web_frontend_cert and splunk_web_frontend_key"]
+  loop_control:
+    label: "{{ item.2 }}"
+
+- name: -web cert- Note which deprecated nginx certificate variables are set
+  ansible.builtin.set_fact:
+    splunk_web_cert_alias_host: >-
+      {{ web_cert_consumer == 'nginx'
+         and splunk_web_frontend_host_cert | length > 0
+         and splunk_web_frontend_host_key | length > 0 }}
+    splunk_web_cert_alias_controller: >-
+      {{ web_cert_consumer == 'nginx'
+         and splunk_web_frontend_cert | length > 0
+         and splunk_web_frontend_key | length > 0 }}
+
+- name: -web cert- Collect the configured certificate paths
+  ansible.builtin.set_fact:
+    splunk_web_cert_host_cert: >-
+      {{ splunk_web_frontend_host_cert if splunk_web_cert_alias_host | bool
+         else splunk_web_host_cert }}
+    splunk_web_cert_host_key: >-
+      {{ splunk_web_frontend_host_key if splunk_web_cert_alias_host | bool
+         else splunk_web_host_key }}
+    splunk_web_cert_controller_cert: >-
+      {{ splunk_web_frontend_cert if splunk_web_cert_alias_controller | bool
+         else splunk_web_cert }}
+    splunk_web_cert_controller_key: >-
+      {{ splunk_web_frontend_key if splunk_web_cert_alias_controller | bool
+         else splunk_web_key }}
+
+# Only looked for when nothing else is configured.
+- name: -web cert- Look for the deprecated certs/ directory on the controller
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/certs/cert.pem"
+  register: splunk_web_cert_legacy
+  delegate_to: localhost
+  become: false
+  when:
+    - splunk_web_cert_host_cert | length == 0 or splunk_web_cert_host_key | length == 0
+    - splunk_web_cert_controller_cert | length == 0 or splunk_web_cert_controller_key | length == 0
+
+- name: -web cert- Choose the certificate source
+  ansible.builtin.set_fact:
+    splunk_web_cert_legacy_used: >-
+      {{ splunk_web_cert_legacy.stat.exists | default(false) }}
+    splunk_web_cert_source: >-
+      {{ 'host'
+           if splunk_web_cert_host_cert | length > 0 and splunk_web_cert_host_key | length > 0
+         else 'controller'
+           if (splunk_web_cert_controller_cert | length > 0 and splunk_web_cert_controller_key | length > 0)
+              or splunk_web_cert_legacy.stat.exists | default(false)
+         else 'none' }}
+
+- name: -web cert- Set the certificate paths
+  ansible.builtin.set_fact:
+    splunk_web_cert_path: >-
+      {{ splunk_web_cert_host_cert if splunk_web_cert_source == 'host'
+         else playbook_dir ~ '/certs/cert.pem' if splunk_web_cert_legacy_used | bool
+         else splunk_web_cert_controller_cert }}
+    splunk_web_key_path: >-
+      {{ splunk_web_cert_host_key if splunk_web_cert_source == 'host'
+         else playbook_dir ~ '/certs/privkey.pem' if splunk_web_cert_legacy_used | bool
+         else splunk_web_cert_controller_key }}
+
+
+- name: -web cert- DEPRECATED - the certs/ directory
+  ansible.builtin.debug:
+    msg: >-
+      DEPRECATION WARNING: reading the certificate from certs/cert.pem and
+      certs/privkey.pem is deprecated and will be removed in 3.0. Set
+      splunk_web_host_cert / splunk_web_host_key to a certificate on the host
+      (for example certbot's /etc/letsencrypt/live/<name>/), or
+      splunk_web_cert / splunk_web_key to files on the controller.
+  when: splunk_web_cert_legacy_used | bool
+
+- name: -web cert- DEPRECATED - splunk_web_frontend_* certificate variables
+  ansible.builtin.debug:
+    msg: >-
+      DEPRECATION WARNING: splunk_web_frontend_host_cert / _host_key and
+      splunk_web_frontend_cert / _key are deprecated and will be removed in
+      3.0. Use splunk_web_host_cert / splunk_web_host_key (on the host) or
+      splunk_web_cert / splunk_web_key (on the controller), which tls-config
+      reads too.
+  when: splunk_web_cert_alias_host | bool or splunk_web_cert_alias_controller | bool
+
+
+- name: -web cert- Check the certificate on the host exists
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: splunk_web_cert_host_files
+  become: true
+  loop:
+    - "{{ splunk_web_cert_path }}"
+    - "{{ splunk_web_key_path }}"
+  when: splunk_web_cert_source == 'host'
+
+- name: -web cert- Check the certificate on the controller exists
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: splunk_web_cert_controller_files
+  delegate_to: localhost
+  become: false
+  loop:
+    - "{{ splunk_web_cert_path }}"
+    - "{{ splunk_web_key_path }}"
+  when: splunk_web_cert_source == 'controller'
+
+- name: -web cert- Fail if a configured certificate file is missing
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+    fail_msg: >-
+      {{ item.item }} does not exist on
+      {{ inventory_hostname if splunk_web_cert_source == 'host' else 'the controller' }}
+    quiet: true
+  loop: >-
+    {{ (splunk_web_cert_host_files.results | default([]))
+       + (splunk_web_cert_controller_files.results | default([])) }}
+  loop_control:
+    label: "{{ item.item | default('') }}"
+  when: item.stat is defined

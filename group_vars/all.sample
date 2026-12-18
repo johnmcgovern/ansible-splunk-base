@@ -137,10 +137,16 @@ splunk_uf_download_url: https://download.splunk.com/products/universalforwarder/
 # none puts nothing in front. See roles/os-config/README.md.
 # splunk_web_frontend: iptables
 #
-# nginx certificate: by default certs/cert.pem + certs/privkey.pem from this
-# project (self-signed if missing). To use one already on the host instead:
-# splunk_web_frontend_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
-# splunk_web_frontend_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+# Splunk Web certificate, used by the nginx frontend and by tls-config. Set
+# one pair. A certificate already on the host (e.g. certbot):
+# splunk_web_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
+# splunk_web_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+# splunk_web_certbot_hook: true   # reload nginx / re-copy for Splunk on renewal
+# Or files on this controller:
+# splunk_web_cert: /path/to/fullchain.pem
+# splunk_web_key: /path/to/privkey.pem
+# With neither, nginx uses a self-signed certificate and tls-config fails.
+# (certs/cert.pem + certs/privkey.pem still work with a warning; removed in 3.0.)
 #
 # "443 only": bind Splunk Web to 127.0.0.1 so it is reachable only through
 # nginx, not on :8000. Requires splunk_web_frontend: nginx.

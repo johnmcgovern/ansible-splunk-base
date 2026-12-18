@@ -1,15 +1,24 @@
-# Ansible-Splunk-Base ./certs/
+# Ansible-Splunk-Base ./certs/ (deprecated)
 
-To upload custom SSL certs to install with Splunk for the Web UI (default tcp/8000):
+**This directory is deprecated and will no longer be read in 3.0.**
 
-1. Place your public key (PEM format) in certs/cert.pem (include intermediate chain after the public key if available).
+Earlier releases took the Splunk Web certificate from `certs/cert.pem` and
+`certs/privkey.pem` here. That still works - if both files exist and no
+certificate variables are set, `tls-config` and the nginx frontend use them -
+but every run prints a deprecation warning.
 
-2. Place your private key (PEM format) in certs/privkey.pem
+Instead, set one pair of variables in `group_vars/all` (or per host):
 
-3. Run: 
+```yaml
+# A certificate already on the host, e.g. managed by certbot:
+splunk_web_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
+splunk_web_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+splunk_web_certbot_hook: true    # reload nginx / re-copy for Splunk on renewal
 
-        - ansible-playbook -i hosts tls-config.yml
+# Or files on the Ansible controller, kept wherever you like:
+# splunk_web_cert: /path/to/fullchain.pem
+# splunk_web_key: /path/to/privkey.pem
+```
 
-4. This project will upload the certs to $SPLUNK_HOME/etc/auth/my-certs/.
-
-5. This project will then perform default configuration to reference these certs in $SPLUNK_HOME/etc/system/local/web.conf.
+See `roles/tls-config/README.md` and the "Splunk Web frontend" section of
+`roles/os-config/README.md`.

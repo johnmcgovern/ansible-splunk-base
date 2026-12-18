@@ -12,14 +12,15 @@ Used by `os-config.yml` and `combo.yml`.
 | --- | --- | --- |
 | `os_update_packages` | `false` | Update every OS package (apt dist-upgrade / dnf update) |
 | `splunk_web_frontend` | `iptables` | What sits in front of Splunk Web: `iptables`, `nginx` or `none` |
-| `splunk_web_frontend_cert` | `certs/cert.pem` | Certificate on the controller for nginx (self-signed if missing) |
-| `splunk_web_frontend_key` | `certs/privkey.pem` | Private key on the controller for nginx |
-| `splunk_web_frontend_host_cert` | `""` | Certificate already on the host for nginx to use as is (e.g. certbot) |
-| `splunk_web_frontend_host_key` | `""` | Private key already on the host |
+| `splunk_web_host_cert` / `_host_key` | `""` | Certificate already on the host (e.g. certbot), used by nginx as is |
+| `splunk_web_cert` / `_key` | `""` | Certificate on the controller, uploaded for nginx |
+| `splunk_web_certbot_hook` | `false` | Install a certbot deploy hook that reloads nginx on renewal |
 | `splunk_web_loopback_only` | `false` | Bind Splunk Web to 127.0.0.1 so it is reachable only through nginx (requires `nginx`) |
 
-The `splunk_web_frontend*` variables are defined in `splunk-common`, because
-`tls-config` reads them too.
+These are defined in `splunk-common`, because `tls-config` reads the frontend
+and certificate settings too. The 2.1.0 names `splunk_web_frontend_cert` /
+`_key` / `_host_cert` / `_host_key` still work for nginx, with a deprecation
+warning, until 3.0.
 
 Plus the shared variables from `splunk-common`.
 
@@ -65,20 +66,28 @@ installed, in case something else on the host uses it).
 
 nginx's certificate comes from, in order:
 
-1. `splunk_web_frontend_host_cert` / `_host_key`, when both are set: files
-   already on the host, used where they are. Nothing is uploaded, and renewal
-   and reloading nginx belong to whatever manages them (for example a certbot
-   deploy hook).
-2. `splunk_web_frontend_cert` / `_key` on the controller - by default the same
-   `certs/cert.pem` and `certs/privkey.pem` that `tls-config` installs.
+1. `splunk_web_host_cert` / `_host_key`: files already on the host, used where
+   they are. Nothing is uploaded. This is the natural fit for certbot - set
+   `splunk_web_certbot_hook: true` and a deploy hook reloads nginx after each
+   renewal (only for that certificate's lineage).
+2. `splunk_web_cert` / `_key`: files on the controller, uploaded to
+   `/etc/nginx/ssl`.
 3. Otherwise a self-signed certificate generated on the host, once.
+
+Setting a certificate without its key, or the reverse, fails the play rather
+than falling through to the next source. The project never requests or renews
+certificates itself.
 
 ```yaml
 splunk_web_frontend: nginx
 # Optional, for a certbot-managed certificate:
-splunk_web_frontend_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
-splunk_web_frontend_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+splunk_web_host_cert: /etc/letsencrypt/live/example.com/fullchain.pem
+splunk_web_host_key: /etc/letsencrypt/live/example.com/privkey.pem
+splunk_web_certbot_hook: true
 ```
+
+**Deprecated:** `certs/cert.pem` and `certs/privkey.pem` in the project are
+still used when nothing above is set and they exist, with a warning, until 3.0.
 
 ### 443 only
 

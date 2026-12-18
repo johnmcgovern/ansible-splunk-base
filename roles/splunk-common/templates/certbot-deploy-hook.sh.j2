@@ -1,0 +1,28 @@
+#!/bin/sh
+
+# {{ ansible_managed }}
+#
+# certbot deploy hook: runs after certbot renews a certificate. Acts only when
+# the renewed lineage is the one holding {{ splunk_web_cert_path }}.
+{% if certbot_hook_kind == 'nginx' %}
+# nginx reads the certificate where certbot keeps it, so a reload is enough.
+{% else %}
+# Splunk Web cannot read certbot's root-only directory, so the renewed files
+# are copied into $SPLUNK_HOME/etc/auth/mycerts and Splunk is restarted.
+{% endif %}
+
+[ "$RENEWED_LINEAGE" = "{{ splunk_web_cert_path | dirname }}" ] || exit 0
+
+{% if certbot_hook_kind == 'nginx' %}
+systemctl reload nginx
+{% else %}
+install -o {{ os_user }} -g {{ os_group }} -m 0640 \
+    "{{ splunk_web_cert_path }}" "{{ splunk_home }}/etc/auth/mycerts/cert.pem"
+install -o {{ os_user }} -g {{ os_group }} -m 0600 \
+    "{{ splunk_web_key_path }}" "{{ splunk_home }}/etc/auth/mycerts/privkey.pem"
+{% if install_method == 'systemd' %}
+systemctl restart Splunkd
+{% else %}
+su - {{ os_user }} -c "{{ splunk_home }}/bin/splunk restart"
+{% endif %}
+{% endif %}
